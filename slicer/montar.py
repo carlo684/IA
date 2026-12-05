@@ -16,8 +16,8 @@ M = json.load(open(mont_p, encoding="utf-8"))
 import numpy as np
 t0 = max(min(f["inicio"] for f in M["fragmentos"]) - 4, 0)
 t1 = max(f["fim"] for f in M["fragmentos"]) + 4
-bruto = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{t0:.2f}", "-t", f"{t1-t0:.2f}", "-i", video,
-                        "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+bruto = subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-ss", f"{t0:.2f}", "-t", f"{t1-t0:.2f}", "-i", video,
+                        "-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
 x = np.frombuffer(bruto, dtype=np.int16).astype(np.float32) / 32768
 hop = 160
 n = len(x) // hop
@@ -65,6 +65,18 @@ for fr in M["fragmentos"]:
 pecas = [(a_, b_, " ".join(w["t"] for w in P if w["i"] >= a_ - 0.1 and w["f"] <= b_ + 0.1)) for a_, b_ in pecas]
 
 r = M["rosto"]
+# Com um mapa de visibilidade, cada peca usa a camera certa: quadro cheio quando a camera do dono ocupa a tela,
+# miniatura quando ha tela compartilhada. As pecas sao igualadas num tamanho comum.
+CHEIA = {"x": 0, "y": 0, "w": 1280, "h": 720}
+vis = json.load(open(M["visibilidade"])) if M.get("visibilidade") else []
+def fracao(a, b, estado):
+    tot = sum(max(min(b, f["fim"]) - max(a, f["inicio"]), 0) for f in vis if f["estado"] == estado)
+    return tot / max(b - a, 0.01)
+regioes = [CHEIA if vis and fracao(a, b, "cheia") > 0.5 else r for a, b, _ in pecas]
+comum = "scale=640:360," if any(g is CHEIA for g in regioes) and any(g is not CHEIA for g in regioes) else ""
+if vis:
+    sem = sum(fracao(a, b, "nao") * (b - a) for a, b, _ in pecas)
+    print(f"camera: {sum(g is CHEIA for g in regioes)} pecas em quadro cheio, {sum(g is not CHEIA for g in regioes)} em miniatura; {sem:.0f}s sem nenhuma camera ligada")
 # passo 1: cada peca e cortada em separado (leve em memoria), ja so com a area da camera de quem fala
 import cv2, os, tempfile
 pasta = tempfile.mkdtemp(prefix="montar_")
@@ -72,8 +84,8 @@ quadros, limites, lista = [], [0], []
 for k, (a, b, _) in enumerate(pecas):
     d = b - a
     arq = os.path.join(pasta, f"p{k:03d}.mkv")
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", video, "-an",
-                    "-vf", f"fps=30,crop={r['w']}:{r['h']}:{r['x']}:{r['y']}",
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", video, "-an", "-sn", "-dn", "-map", "0:v:0",
+                    "-vf", f"fps=30,crop={regioes[k]['w']}:{regioes[k]['h']}:{regioes[k]['x']}:{regioes[k]['y']}," + comum + "null",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", arq], check=True)
     antes = len(quadros)
     cap = cv2.VideoCapture(arq)
@@ -86,13 +98,13 @@ for k, (a, b, _) in enumerate(pecas):
     limites.append(len(quadros))
     dq = (len(quadros) - antes) / 30            # o som da peca dura exatamente o que a imagem dura
     wav = os.path.join(pasta, f"p{k:03d}.wav")
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{dq + 0.5:.3f}", "-i", video, "-vn",
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{dq + 0.5:.3f}", "-i", video, "-vn", "-sn", "-dn", "-map", "0:a:0",
                     "-af", f"apad,atrim=0:{dq:.4f},afade=t=in:d=0.03,afade=t=out:st={max(dq-0.04,0):.3f}:d=0.04",
                     "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", wav], check=True)
     lista.append(f"file '{wav}'")
 open(os.path.join(pasta, "lista.txt"), "w").write("\n".join(lista))
 tmp = os.path.join(pasta, "audio.wav")
-subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", os.path.join(pasta, "lista.txt"),
+subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", os.path.join(pasta, "lista.txt"),
                 "-vn", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "pcm_s16le", tmp], check=True)
 
 # passo 2: a camera preenche a tela inteira (9:16); a janela acompanha o rosto
@@ -105,11 +117,12 @@ jw = int(round(h * 9 / 16)) // 2 * 2          # largura da janela 9:16
 det = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
 cx = [None] * len(quadros)
 for k in range(0, len(quadros), 3):
-    g = cv2.cvtColor(cv2.resize(quadros[k], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC), cv2.COLOR_BGR2GRAY)
+    fx = 540 / h
+    g = cv2.cvtColor(cv2.resize(quadros[k], None, fx=fx, fy=fx, interpolation=cv2.INTER_CUBIC), cv2.COLOR_BGR2GRAY)
     f = det.detectMultiScale(g, 1.1, 5, minSize=(90, 90))
     if len(f):
         x, y, fw, fh = max(f, key=lambda z: z[2] * z[3])
-        cx[k] = (x + fw / 2) / 3
+        cx[k] = (x + fw / 2) / fx
 achados = [c for c in cx if c is not None]
 padrao = float(np.median(achados)) if achados else w / 2
 centro, atual = [], padrao
