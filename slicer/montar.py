@@ -64,41 +64,37 @@ for fr in M["fragmentos"]:
     pecas.append((cur, b_ + 0.18))
 pecas = [(a_, b_, " ".join(w["t"] for w in P if w["i"] >= a_ - 0.1 and w["f"] <= b_ + 0.1)) for a_, b_ in pecas]
 
-base = max(min(p[0] for p in pecas) - 3, 0)
-span = max(p[1] for p in pecas) - base + 3
 r = M["rosto"]
-fc = []
+# passo 1: cada peca e cortada em separado (leve em memoria), ja so com a area da camera de quem fala
+import cv2, os, tempfile
+pasta = tempfile.mkdtemp(prefix="montar_")
+quadros, limites, lista = [], [0], []
 for k, (a, b, _) in enumerate(pecas):
     d = b - a
-    fc.append(f"[0:v]trim={a-base:.3f}:{b-base:.3f},setpts=PTS-STARTPTS[v{k}];"
-              f"[0:a]atrim={a-base:.3f}:{b-base:.3f},asetpts=PTS-STARTPTS,"
-              f"afade=t=in:d=0.03,afade=t=out:st={max(d-0.04,0):.3f}:d=0.04[a{k}];")
-n = len(pecas)
-fc.append("".join(f"[v{k}][a{k}]" for k in range(n)) + f"concat=n={n}:v=1:a=1[vc][ac];")
-# passo 1: junta as pecas e recorta so a area da camera de quem fala
-tmp = saida + ".tmp.mkv"
-fc.append(f"[vc]fps=30,crop={r['w']}:{r['h']}:{r['x']}:{r['y']}[v];[ac]loudnorm=I=-14:TP=-1.5:LRA=11[a]")
-subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{base:.2f}", "-t", f"{span:.2f}", "-i", video,
-                "-filter_complex", "".join(fc), "-map", "[v]", "-map", "[a]",
-                "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-c:a", "pcm_s16le", "-ar", "48000", tmp], check=True)
+    arq = os.path.join(pasta, f"p{k:03d}.mkv")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", video,
+                    "-vf", f"fps=30,crop={r['w']}:{r['h']}:{r['x']}:{r['y']}",
+                    "-af", f"afade=t=in:d=0.03,afade=t=out:st={max(d-0.04,0):.3f}:d=0.04",
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-c:a", "pcm_s16le", "-ar", "48000", arq], check=True)
+    cap = cv2.VideoCapture(arq)
+    while True:
+        ok, q = cap.read()
+        if not ok:
+            break
+        quadros.append(q)
+    cap.release()
+    limites.append(len(quadros))
+    lista.append(f"file '{arq}'")
+open(os.path.join(pasta, "lista.txt"), "w").write("\n".join(lista))
+tmp = os.path.join(pasta, "audio.wav")
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", os.path.join(pasta, "lista.txt"),
+                "-vn", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11", "-ar", "48000", "-c:a", "pcm_s16le", tmp], check=True)
 
 # passo 2: a camera preenche a tela inteira (9:16); a janela acompanha o rosto
-import cv2, numpy as np
-cap = cv2.VideoCapture(tmp)
-quadros = []
-while True:
-    ok, q = cap.read()
-    if not ok:
-        break
-    quadros.append(q)
-cap.release()
+import numpy as np
 h, w = quadros[0].shape[:2]
 jw = int(round(h * 9 / 16)) // 2 * 2          # largura da janela 9:16
 det = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-limites, t = [0], 0.0                          # quadro em que comeca cada peca (corte seco)
-for a_, b_, _ in pecas:
-    t += b_ - a_
-    limites.append(int(round(t * 30)))
 cx = [None] * len(quadros)
 for k in range(0, len(quadros), 3):
     g = cv2.cvtColor(cv2.resize(quadros[k], None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC), cv2.COLOR_BGR2GRAY)
@@ -127,8 +123,8 @@ for q, c in zip(quadros, centro):
     x0 = int(min(max(c - jw / 2, 0), w - jw))
     ff.stdin.write(cv2.resize(q[:, x0:x0 + jw], (1080, 1920), interpolation=cv2.INTER_LANCZOS4).tobytes())
 ff.stdin.close(); ff.wait()
-import os
-os.remove(tmp)
+import shutil
+shutil.rmtree(pasta, ignore_errors=True)
 print(f"rosto detectado em {len(achados)} de {len(range(0, len(quadros), 3))} quadros amostrados")
 total = sum(b - a for a, b, _ in pecas)
 print(f"ok: {len(pecas)} pecas, {total:.1f}s, limiar de silencio {limiar:.0f} dB")
