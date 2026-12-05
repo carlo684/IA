@@ -39,9 +39,13 @@ while k < n:
 
 def inicio_de_fala(t):                          # fim do silencio mais proximo de t: onde a fala comeca
     c = [s_ for s_ in sil if abs(s_[1] - t) <= 0.8]
+    if not c:                                   # sem silencio por perto: recua ate a pausa anterior (ate 3 s)
+        c = [s_ for s_ in sil if 0 < t - s_[1] <= 3]
     return min(c, key=lambda s_: abs(s_[1] - t))[1] if c else None
 def fim_de_fala(t):                             # comeco do silencio mais proximo de t: onde a fala termina
     c = [s_ for s_ in sil if abs(s_[0] - t) <= 0.8]
+    if not c:                                   # sem silencio por perto: avanca ate a pausa seguinte (ate 3 s)
+        c = [s_ for s_ in sil if 0 < s_[0] - t <= 3]
     return min(c, key=lambda s_: abs(s_[0] - t))[0] if c else None
 
 pmax = M.get("pausa_max", 0.6)
