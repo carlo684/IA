@@ -72,10 +72,10 @@ quadros, limites, lista = [], [0], []
 for k, (a, b, _) in enumerate(pecas):
     d = b - a
     arq = os.path.join(pasta, f"p{k:03d}.mkv")
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", video,
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", video, "-an",
                     "-vf", f"fps=30,crop={r['w']}:{r['h']}:{r['x']}:{r['y']}",
-                    "-af", f"afade=t=in:d=0.03,afade=t=out:st={max(d-0.04,0):.3f}:d=0.04",
-                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", "-c:a", "pcm_s16le", "-ar", "48000", arq], check=True)
+                    "-c:v", "libx264", "-preset", "veryfast", "-crf", "8", arq], check=True)
+    antes = len(quadros)
     cap = cv2.VideoCapture(arq)
     while True:
         ok, q = cap.read()
@@ -84,7 +84,12 @@ for k, (a, b, _) in enumerate(pecas):
         quadros.append(q)
     cap.release()
     limites.append(len(quadros))
-    lista.append(f"file '{arq}'")
+    dq = (len(quadros) - antes) / 30            # o som da peca dura exatamente o que a imagem dura
+    wav = os.path.join(pasta, f"p{k:03d}.wav")
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{dq + 0.5:.3f}", "-i", video, "-vn",
+                    "-af", f"apad,atrim=0:{dq:.4f},afade=t=in:d=0.03,afade=t=out:st={max(dq-0.04,0):.3f}:d=0.04",
+                    "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", wav], check=True)
+    lista.append(f"file '{wav}'")
 open(os.path.join(pasta, "lista.txt"), "w").write("\n".join(lista))
 tmp = os.path.join(pasta, "audio.wav")
 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", os.path.join(pasta, "lista.txt"),
@@ -92,6 +97,9 @@ subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "concat", "-safe", "
 
 # passo 2: a camera preenche a tela inteira (9:16); a janela acompanha o rosto
 import numpy as np
+dur_audio = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", tmp],
+                                 capture_output=True, text=True).stdout.strip() or 0)
+print(f"conferencia de sincronia: imagem {len(quadros)/30:.2f}s, som {dur_audio:.2f}s")
 h, w = quadros[0].shape[:2]
 jw = int(round(h * 9 / 16)) // 2 * 2          # largura da janela 9:16
 det = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
