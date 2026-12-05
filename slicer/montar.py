@@ -2,34 +2,63 @@
 """Monta um corte editado (versao 2). Uso: montar.py VIDEO palavras.json montagem.json SAIDA.mp4
 montagem.json: {"fragmentos": [{"inicio": seg, "fim": seg}, ...]  (em qualquer ordem; a ordem da lista e a do video),
                 "rosto": {"x","y","w","h"}  (area da camera de quem fala, em pixels do video original),
-                "pausa_max": 0.35}
-Cada fragmento e fatiado nas pausas maiores que pausa_max, que sao removidas (corte seco).
+                "pausa_max": 0.6}
+Os cortes caem sempre em silencio real do audio. Pausas maiores que pausa_max sao encurtadas para 0,25 s.
 Saida: 1080x1920, 30 fps, H.264 + AAC, volume normalizado."""
 import json, subprocess, sys
 
 video, palavras_p, mont_p, saida = sys.argv[1:5]
 P = json.load(open(palavras_p, encoding="utf-8"))
 M = json.load(open(mont_p, encoding="utf-8"))
-pmax = M.get("pausa_max", 0.35)
 
-pecas = []
+# Os pontos de corte vem do AUDIO real, nao dos tempos da transcricao (que erram em ate 0,3 s):
+# mede-se o volume a cada 10 ms e so se corta dentro de silencio de verdade.
+import numpy as np
+t0 = max(min(f["inicio"] for f in M["fragmentos"]) - 4, 0)
+t1 = max(f["fim"] for f in M["fragmentos"]) + 4
+bruto = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", f"{t0:.2f}", "-t", f"{t1-t0:.2f}", "-i", video,
+                        "-vn", "-ac", "1", "-ar", "16000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
+x = np.frombuffer(bruto, dtype=np.int16).astype(np.float32) / 32768
+hop = 160
+n = len(x) // hop
+db = 20 * np.log10(np.sqrt((x[:n * hop].reshape(n, hop) ** 2).mean(axis=1)) + 1e-6)
+db = np.convolve(db, np.ones(3) / 3, mode="same")
+limiar = min(np.percentile(db, 20) + 8, np.percentile(db, 75) - 12)
+quieto = db < limiar
+sil, k = [], 0                                  # trechos de silencio (inicio, fim) em segundos da reuniao
+while k < n:
+    if quieto[k]:
+        j = k
+        while j < n and quieto[j]:
+            j += 1
+        if (j - k) >= 12:                       # pelo menos 0,12 s
+            sil.append((t0 + k * 0.01, t0 + j * 0.01))
+        k = j
+    else:
+        k += 1
+
+def inicio_de_fala(t):                          # fim do silencio mais proximo de t: onde a fala comeca
+    c = [s_ for s_ in sil if abs(s_[1] - t) <= 0.8]
+    return min(c, key=lambda s_: abs(s_[1] - t))[1] if c else None
+def fim_de_fala(t):                             # comeco do silencio mais proximo de t: onde a fala termina
+    c = [s_ for s_ in sil if abs(s_[0] - t) <= 0.8]
+    return min(c, key=lambda s_: abs(s_[0] - t))[0] if c else None
+
+pmax = M.get("pausa_max", 0.6)
+pecas, avisos = [], []
 for fr in M["fragmentos"]:
-    ws = [w for w in P if w["i"] >= fr["inicio"] - 0.03 and w["f"] <= fr["fim"] + 0.03]
-    if not ws:
-        continue
-    grupo = [ws[0]]
-    for w in ws[1:] + [None]:
-        if w is not None and w["i"] - grupo[-1]["f"] <= pmax:
-            grupo.append(w)
-            continue
-        a, b = P.index(grupo[0]), P.index(grupo[-1])
-        folga_a = grupo[0]["i"] - (P[a - 1]["f"] if a else 0)
-        folga_b = (P[b + 1]["i"] if b + 1 < len(P) else grupo[-1]["f"] + 9) - grupo[-1]["f"]
-        ini = grupo[0]["i"] - min(0.12, max(folga_a, 0) * 0.5)
-        fim = grupo[-1]["f"] + min(0.20, max(folga_b, 0) * 0.5)
-        pecas.append((ini, fim, " ".join(x["t"] for x in grupo)))
-        if w is not None:
-            grupo = [w]
+    a_, b_ = inicio_de_fala(fr["inicio"]), fim_de_fala(fr["fim"])
+    if a_ is None:
+        a_ = fr["inicio"]; avisos.append(f"inicio {fr['inicio']:.1f} nao cai em silencio")
+    if b_ is None:
+        b_ = fr["fim"]; avisos.append(f"fim {fr['fim']:.1f} nao cai em silencio")
+    cur = a_ - 0.10
+    for s0, s1 in sil:                          # pausas longas dentro do fragmento sao encurtadas para 0,25 s
+        if s0 > a_ + 0.05 and s1 < b_ - 0.05 and (s1 - s0) > pmax:
+            pecas.append((cur, s0 + 0.12))
+            cur = s1 - 0.13
+    pecas.append((cur, b_ + 0.18))
+pecas = [(a_, b_, " ".join(w["t"] for w in P if w["i"] >= a_ - 0.1 and w["f"] <= b_ + 0.1)) for a_, b_ in pecas]
 
 base = max(min(p[0] for p in pecas) - 3, 0)
 span = max(p[1] for p in pecas) - base + 3
@@ -39,7 +68,7 @@ for k, (a, b, _) in enumerate(pecas):
     d = b - a
     fc.append(f"[0:v]trim={a-base:.3f}:{b-base:.3f},setpts=PTS-STARTPTS[v{k}];"
               f"[0:a]atrim={a-base:.3f}:{b-base:.3f},asetpts=PTS-STARTPTS,"
-              f"afade=t=in:d=0.015,afade=t=out:st={max(d-0.02,0):.3f}:d=0.02[a{k}];")
+              f"afade=t=in:d=0.03,afade=t=out:st={max(d-0.04,0):.3f}:d=0.04[a{k}];")
 n = len(pecas)
 fc.append("".join(f"[v{k}][a{k}]" for k in range(n)) + f"concat=n={n}:v=1:a=1[vc][ac];")
 # passo 1: junta as pecas e recorta so a area da camera de quem fala
@@ -98,6 +127,11 @@ import os
 os.remove(tmp)
 print(f"rosto detectado em {len(achados)} de {len(range(0, len(quadros), 3))} quadros amostrados")
 total = sum(b - a for a, b, _ in pecas)
-print(f"ok: {n} pecas, {total:.1f}s")
+print(f"ok: {len(pecas)} pecas, {total:.1f}s, limiar de silencio {limiar:.0f} dB")
+for av in avisos:
+    print("ATENCAO:", av)
+def nivel(t):
+    k = int((t - t0) * 100)
+    return float(db[max(k - 3, 0):k + 3].mean())
 for a, b, t in pecas:
-    print(f"  {a:.2f}-{b:.2f} | {t}")
+    print(f"  {a:.2f}-{b:.2f} | volume no corte: entrada {nivel(a):.0f} dB, saida {nivel(b):.0f} dB | {t}")
