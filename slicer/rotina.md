@@ -30,6 +30,7 @@ python3 sistema/detectar.py listar
 - Se `pendentes` vier vazio, termine aqui, respondendo só "Nenhuma gravação nova."
 - Confira a trava: `rclone cat --drive-root-folder-id "$CORTES_PASTA_SAIDA" robo:_sistema/em_andamento.txt`. Se existir e tiver menos de 3 horas, outra rodada está trabalhando: termine aqui. Senão, grave a trava com o ID e a hora atual (`echo "ID $(date -u +%FT%TZ)" | rclone rcat ... robo:_sistema/em_andamento.txt`).
 - Pegue a primeira pendente. Guarde `id`, `nome` e `quando`.
+- Observação: quando um arquivo ainda não existe na pasta (a trava, o `processados.txt`), o `rclone cat` responde "directory not found". É só ausência do arquivo.
 
 ## Passo 3: baixar, transcrever e mapear a tela
 
@@ -65,6 +66,8 @@ Depois junte todos os `videosN.json` numa lista só, em `prep/videos.json`. Se d
 python3 ../sistema/alinhar.py prep/videos.json out/palavras.json prep/blocos.json prep/alinhado.json
 python3 ../sistema/produzir.py reuniao.mp4 out/palavras.json visibilidade.json prep/alinhado.json final "REUNIAO AAAA-MM-DD HHhMM"
 ```
+
+Se o `alinhar.py` mostrar trechos com confiança abaixo de 0,6, o `produzir.py` os deixa de fora e avisa no texto do vídeo; não corrija tempos à mão. Avisos "ATENCAO ... nao cai em silencio" do montador também ficam só anotados.
 
 O nome da pasta de entrega usa a data e a hora da reunião. O `produzir.py` monta cada vídeo, confere, grava o texto ao lado e envia para o Drive. Rode em segundo plano e aguarde até o fim.
 

@@ -15,7 +15,14 @@ def post(url, dados):
 acesso = post("https://oauth2.googleapis.com/token", {"client_id": "202264815644.apps.googleusercontent.com",
               "client_secret": seg, "refresh_token": tok["refresh_token"], "grant_type": "refresh_token"})["access_token"]
 def get(url):
-    return urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": "Bearer " + acesso}), timeout=120).read()
+    import time
+    for tentativa in range(4):                  # o Drive as vezes recusa a primeira chamada (403/429/5xx): tenta de novo
+        try:
+            return urllib.request.urlopen(urllib.request.Request(url, headers={"Authorization": "Bearer " + acesso}), timeout=120).read()
+        except Exception as e:
+            if tentativa == 3:
+                raise
+            time.sleep(5 * (tentativa + 1))
 q = ("mimeType = 'application/vnd.google-apps.document' and trashed = false and name contains 'Gemini' and name contains '"
      + quando.replace("'", "") + "'")
 r = json.loads(get("https://www.googleapis.com/drive/v3/files?" + urllib.parse.urlencode(
