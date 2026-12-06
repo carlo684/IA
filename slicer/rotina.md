@@ -71,6 +71,20 @@ Se o `alinhar.py` mostrar trechos com confiança abaixo de 0,6, o `produzir.py` 
 
 O nome da pasta de entrega usa a data e a hora da reunião. O `produzir.py` monta cada vídeo, confere, grava o texto ao lado e envia para o Drive. Rode em segundo plano e aguarde até o fim.
 
+## Passo 6b: inspecionar os vídeos que mostram a tela
+
+O `produzir.py` não entrega de imediato os vídeos que mostram a tela compartilhada. Ele os lista em `final/inspecionar.json`, com a pasta de quadros de cada um.
+
+Para cada item dessa lista, lance um agente (ferramenta Agent, tipo general-purpose), em paralelo, com esta tarefa: ler `sistema/agentes/inspetor.md`, abrir todos os quadros da pasta do item, e gravar o resultado em `final/inspecao/NN/tarjas.json` (NN é o número do item, com dois dígitos). Passe os caminhos absolutos.
+
+Quando cada agente terminar, entregue o vídeo:
+
+```
+python3 ../sistema/tarjar.py final NUMERO final/inspecao/NN/tarjas.json
+```
+
+Se um agente falhar, rode o `tarjar.py` do item sem o terceiro argumento, para o vídeo ser entregue mesmo assim, e anote a falha no relatório. Nenhum vídeo pode ficar sem ser entregue. Se a lista estiver vazia, pule este passo.
+
 ## Passo 7: fechar
 
 ```

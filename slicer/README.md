@@ -16,10 +16,11 @@ A rotina completa está em `rotina.md`. Em resumo:
 6. `alinhar.py` localiza na gravação o segundo exato de cada trecho proposto.
 7. `montar.py` monta cada vídeo: cortes só em silêncio real do áudio, pausas longas encurtadas, câmera em tela cheia seguindo o rosto, som e imagem com a mesma duração, 1080x1920.
 8. `produzir.py` monta todos, confere, grava um texto ao lado de cada vídeo e envia para o Drive.
+9. Os vídeos que mostram a tela compartilhada passam antes pela inspeção de senha e dado de cliente (`agentes/inspetor.md`), e o `tarjar.py` aplica as tarjas e entrega.
 
 ## O que é de cada pessoa e não fica neste repositório
 
-- `regras.md`: o manifesto editorial do dono do canal.
+- `regras.md`: o manifesto editorial do dono do canal (há um modelo em `regras-modelo.md`).
 - `modelos/`: duas imagens pequenas do nome do dono, como o Meet o desenha na câmera (`visibilidade.py --criar-modelos`).
 - As chaves de acesso ao Drive e os endereços das pastas, que ficam nas variáveis do ambiente.
 
@@ -31,4 +32,4 @@ ffmpeg, rclone, Python 3 com `faster-whisper` e `opencv-python-headless==4.10.0.
 
 ## Estado
 
-A rotina foi exercitada à mão em três reuniões reais. O instalador para novos usuários ainda não existe.
+A rotina roda sozinha, numa tarefa agendada, e foi testada de ponta a ponta numa sessão nova com uma reunião real. O instalador para outra pessoa está em `instalar.md`; ele ainda não foi exercitado com um segundo usuário.

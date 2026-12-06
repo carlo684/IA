@@ -15,7 +15,9 @@ subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", video, "-vn", "-ac",
 audio = np.fromfile(wav, dtype=np.int16, offset=44).astype(np.float32) / 32768.0
 modelo = WhisperModel(os.environ.get("CORTES_MODELO", "small"), device="cpu",
                       compute_type="int8", cpu_threads=os.cpu_count() or 4)
-segs, _ = modelo.transcribe(audio, language="pt", word_timestamps=True, vad_filter=True)
+# Filtro de voz suave: o padrao descartava fala com musica de fundo (uma VSL tocando) e vozes sobrepostas.
+segs, _ = modelo.transcribe(audio, language="pt", word_timestamps=True, vad_filter=True, condition_on_previous_text=False,
+                            vad_parameters=dict(threshold=0.25, min_silence_duration_ms=1500, speech_pad_ms=500))
 palavras = []
 with open(os.path.join(saida, "transcricao.txt"), "w", encoding="utf-8") as f:
     for s in segs:

@@ -26,3 +26,10 @@ O robô lê este arquivo antes de cada rodada e acrescenta uma entrada no fim. O
 - `rclone cat` de arquivo que não existe responde "directory not found" (não é erro de pasta): é só a ausência da trava ou do processados.txt.
 - Já existia na saída a pasta "REUNIAO 2026-12-04 17h (Carlo, Álvaro, Eduardo e Rodolpho)", do piloto, que parece ser a mesma reunião; como não havia processados.txt, ela foi processada de novo.
 - Os dois caçadores acharam "êxodo profissional" em momentos diferentes da reunião (minuto 6 e minuto 35/60). Ficaram os dois vídeos, por serem conversas distintas.
+
+## 06/12/2026 — melhorias feitas depois da primeira rodada
+
+- Câmera desligada não dá mais tela preta: o montador procura um rosto no quadro inteiro (um colega com a câmera cheia, até na vertical) e, se não houver, mostra a tela compartilhada.
+- Quando quem fala é a "Apresentação" (uma VSL tocando), o vídeo mostra a tela, não o colega que está ouvindo.
+- Vídeo que mostra a tela compartilhada passa pela inspeção de senha e dado de cliente antes de ser entregue (passo 6b).
+- A transcrição usa um filtro de voz mais suave, para não descartar fala com música de fundo.

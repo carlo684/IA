@@ -16,7 +16,7 @@ def fr(a, b, es):
     return sum(max(min(b, f["fim"]) - max(a, f["inicio"]), 0) for f in vis if f["estado"] in es)
 def roda(cmd):
     return subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
-feitos = 0
+feitos, pendentes = 0, []
 for n, v in enumerate(V, 1):
     nome = f"{n:02d} - " + re.sub(r'[\\/:*?"<>|—]', "", v["titulo"]).strip()[:70]
     bons = [f for f in v["fragmentos"] if f.get("inicio") is not None and f.get("fim") is not None
@@ -29,7 +29,12 @@ for n, v in enumerate(V, 1):
     rosto = sum(fr(f["inicio"], f["fim"], ("cheia", "mini", "outro")) for f in bons) / tot * 100
     dono = sum(fr(f["inicio"], f["fim"], ("cheia", "mini")) for f in bons) / tot * 100
     mj = os.path.join(local, "montagem.json")
-    json.dump({"fragmentos": [{"inicio": f["inicio"], "fim": f["fim"]} for f in bons],
+    def frag(f):                                # audio de apresentacao (uma VSL tocando): mostra a tela, nao quem ouve
+        d = {"inicio": f["inicio"], "fim": f["fim"]}
+        if "apresenta" in str(f.get("quem", "")).lower():
+            d["modo"] = "tela"
+        return d
+    json.dump({"fragmentos": [frag(f) for f in bons],
                "rosto": {"x": 962, "y": 270, "w": 318, "h": 180}, "visibilidade": vis_p, "pausa_max": 0.5}, open(mj, "w"))
     mp4 = os.path.join(local, nome + ".mp4")
     r = roda(["python3", os.path.join(aqui, "montar.py"), video, palavras, mj, mp4])
@@ -52,9 +57,20 @@ for n, v in enumerate(V, 1):
         f"\nmenor confianca na localizacao dos trechos: {conf}"
         + (f"\n{fora} trecho(s) proposto(s) nao foram localizados com seguranca na gravacao e ficaram de fora" if fora else "")
         + f"\n\nO QUE SE OUVE NO VIDEO (transcricao automatica, pode ter erros):\n{fala}\n")
+    if any("tela compartilhada" in l for l in info):
+        # O video mostra a tela compartilhada em algum trecho: antes de entregar, passa pela inspecao de senha e dado
+        # de cliente (agentes/inspetor.md). Guarda um quadro a cada 2 segundos e deixa a entrega para o tarjar.py.
+        pq = os.path.join(local, "inspecao", f"{n:02d}")
+        os.makedirs(pq, exist_ok=True)
+        roda(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-i", mp4, "-vf", "fps=1/2,scale=540:960", "-q:v", "4", os.path.join(pq, "q_%03d.jpg")])
+        pendentes.append({"numero": n, "video": mp4, "texto": os.path.join(local, nome + ".txt"), "quadros": pq, "destino": f"{destino}/{nome}"})
+        print(nome, "|", " ; ".join(info), f"| rosto {rosto:.0f}% | AGUARDA INSPECAO DA TELA", flush=True)
+        feitos += 1
+        continue
     for ext in ("mp4", "txt"):
         roda(["rclone", "copyto", os.path.join(local, f"{nome}.{ext}"), "--drive-root-folder-id", os.environ["CORTES_PASTA_SAIDA"],
               f"robo:{destino}/{nome}.{ext}"])
     feitos += 1
     print(nome, "|", " ; ".join(info), f"| rosto {rosto:.0f}%", flush=True)
-print(f"entregues: {feitos} de {len(V)}")
+json.dump(pendentes, open(os.path.join(local, "inspecionar.json"), "w"), ensure_ascii=False, indent=1)
+print(f"montados: {feitos} de {len(V)}; entregues: {feitos - len(pendentes)}; aguardando inspecao da tela: {len(pendentes)}")
